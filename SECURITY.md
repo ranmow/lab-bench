@@ -12,7 +12,7 @@
 2. **Host-Executed Suites (`coding-tasks`, `agentic`, `sci-ui-bench`):**
    - `coding-tasks` and `agentic` execute model-generated Python code and/or grant a coding CLI edit/test permissions inside temporary directories. `sci-ui-bench` executes model-generated JavaScript in a restricted Node.js process.
    - **These suites are NOT container-sandboxed by default.** Model-generated code runs with your user account's permissions on the host machine.
-   - The opt-in is enforced at the task level, not only by the CLI. The `coding_tasks`, `agentic_repos` and `sci_ui_bench` task factories raise `PermissionError` unless one of these is given explicitly:
+   - The opt-in is enforced at the task, scorer, and direct-grader level, not only by the CLI. The `coding_tasks`, `agentic_repos`, and `sci_ui_bench` task factories — as well as their direct Python/Node grading functions and scorers (`grade_coding_submission` for Python tasks, `coding_scorer`, `grade_agentic_repo`, `agentic_scorer`, `grade_sci_ui_submission`, `sci_ui_scorer`) — raise `PermissionError` unless one of these is given explicitly:
      - `bench.py run ... --allow-host-exec` (bench passes `allow_host_exec=True` only then);
      - the task argument `allow_host_exec=True` (e.g. `inspect eval tasks/coding_tasks.py -T allow_host_exec=true`);
      - `LAB_EVAL_ALLOW_HOST_EXEC=1` in the environment.

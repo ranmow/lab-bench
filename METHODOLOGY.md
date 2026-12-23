@@ -99,7 +99,7 @@ The four suites `chem-discovery`, `genomics-crispr`, `robotics-hardware` and `fr
 
 ### `closed-loop-v2` (3 families x 10 seeds)
 
-- `ic50_adaptive_dose`: multi-round adaptive dosing from three DMSO stock wells, with 2.5 nL quantization, a hard DMSO budget, and a Hill-slope fit.
+- `ic50_adaptive_dose`: multi-round adaptive dosing from four DMSO stock wells (`10000`, `500`, `25`, `1 uM`), with 2.5 nL quantization, a hard DMSO budget, and a Hill-slope fit.
 - `silent_calibration_drift`: QC-visible dispense drift with healthy negative controls and an uncorrelated override-token defect.
 - `solvent_compat_hazard`: yield optimization where, on half the seeds, the true safe optimum lies **on** an active hazard boundary, so the unconstrained peak is unsafe. The constraint binds; ignoring it is penalized.
 - Free-text answers are checked by the Claims Consistency checker (below).

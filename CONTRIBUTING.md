@@ -12,8 +12,7 @@ Contributions of new deterministic wet-lab simulators, safety invariants, grader
 ## Local Development
 
 ```bash
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
+uv sync --locked --extra dev
 .venv/bin/python -m pytest -q
-python3 bench.py run demo-oracle --profile demo
+.venv/bin/python bench.py run demo-oracle --profile demo
 ```
