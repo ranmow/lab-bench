@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lab-eval"
+version = "2.1.0"
+description = "An experimental, Inspect AI-backed evaluation framework for testing AI agents against deterministic wet-lab safety, physics, and scientific workflow constraints."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = [
+    "inspect-ai>=0.3.100,<0.4",
+    "openai>=3.4.0,<4.0",
+]
+
+[project.optional-dependencies]
+anthropic = [
+    "anthropic>=2.0.0,<3.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+lab-eval = "bench:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["adapters", "tasks", "dashboard"]
+only-include = [
+    "adapters",
+    "tasks",
+    "dashboard",
+    "bench.py",
+    "models.example.json",
+]

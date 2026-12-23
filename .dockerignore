@@ -1,0 +1,21 @@
+# Keep local caches, virtualenvs, git metadata and private run artifacts out
+# of the Docker build context so bytecode with host paths never enters layers.
+.git
+.gitignore
+.venv
+venv
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+node_modules
+logs
+results
+models.json
+dashboard/index.html
+*.eval
+dist
+build
+*.egg-info
+.DS_Store

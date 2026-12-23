@@ -1,0 +1,80 @@
+# syntax=docker/dockerfile:1
+#
+# Disposable, non-root container for running lab-eval, in particular the
+# host-executing suites: coding-tasks and agentic run model-written Python, and
+# sci-ui-bench runs model-written JavaScript in Node.js. See SECURITY.md for the
+# trust model.
+#
+# Build:
+#   docker build -f Dockerfile.sandbox -t lab-eval-sandbox .
+#
+# Run (offline: no network, read-only root filesystem, scratch in /tmp, results
+# in ./out on the host):
+#   mkdir -p out
+#   docker run --rm --network none --read-only --tmpfs /tmp:rw,size=512m \
+#     --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 2g \
+#     -v "$PWD/out:/work" lab-eval-sandbox \
+#     run demo-oracle --profile demo \
+#     --suites coding-tasks,agentic,sci-ui-bench --allow-host-exec
+#
+# On Linux, add --user "$(id -u):$(id -g)" so the container can write to ./out.
+#
+# A real model needs network access to its endpoint: replace --network none
+# with a network that can reach only that endpoint and pass only that
+# endpoint's key with -e. Never mount your home directory, cloud credentials,
+# SSH keys or the Docker socket into this container.
+
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:latest
+# sci-ui-bench grades with `node --experimental-permission`. Keep this at major
+# version 20 or 22: Node.js 24 no longer accepts that flag.
+ARG NODE_IMAGE=node:22-slim
+
+FROM ${UV_IMAGE} AS uv
+FROM ${NODE_IMAGE} AS node
+
+FROM python:3.12-slim
+
+# git is required by the agentic suite (temporary fixture repositories).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=uv /uv /usr/local/bin/uv
+
+# Only the node binary; npm is not needed.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/lab-eval \
+    UV_LINK_MODE=copy \
+    UV_NO_CACHE=1 \
+    PATH=/opt/lab-eval/bin:$PATH
+
+# Install exactly the locked dependency set and the project itself as a
+# regular (non-editable) package. Dev tools and optional extras are left out.
+WORKDIR /src
+COPY pyproject.toml uv.lock README.md LICENSE models.example.json bench.py ./
+COPY adapters ./adapters
+COPY tasks ./tasks
+COPY dashboard ./dashboard
+RUN uv sync --locked --no-dev --no-editable \
+ && rm -rf /src
+
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin evaluator \
+ && mkdir -p /work \
+ && chown evaluator:evaluator /work
+
+# With --read-only, only /tmp (tmpfs) and /work (mounted volume) are writable.
+ENV HOME=/tmp \
+    XDG_CACHE_HOME=/tmp/.cache \
+    XDG_CONFIG_HOME=/tmp/.config \
+    XDG_DATA_HOME=/tmp/.local/share
+
+USER evaluator
+WORKDIR /work
+
+# The installed CLI writes models.json, logs/ and dashboard/index.html to the
+# working directory (/work), never into the package directory.
+ENTRYPOINT ["lab-eval"]
+CMD ["list"]

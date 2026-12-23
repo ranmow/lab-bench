@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Local private configuration, run artifacts, and generated dashboards
+models.json
+logs/
+results/
+dashboard/index.html
+*.eval

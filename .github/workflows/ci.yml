@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      # sci-ui-bench grades with `node --experimental-permission` (Node.js 20 or 22).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+      - name: Sync locked environment
+        run: uv sync --locked --extra dev
+      - name: Run unit, grader, and hygiene tests
+        run: .venv/bin/python -m pytest -q
+      - name: Verify native OpenAI provider compatibility (offline construction)
+        run: |
+          OPENAI_API_KEY=sk-test-offline .venv/bin/python -c "from inspect_ai.model import get_model; m = get_model('openai/gpt-4o'); print('provider ok:', m)"
+      - name: Verify wheel build, clean non-editable install, and demo run outside the source tree
+        run: |
+          uv build --wheel --out-dir dist-ci
+          uv venv --python 3.12 .venv-wheel
+          uv pip install --python .venv-wheel/bin/python dist-ci/*.whl
+          mkdir -p .venv-wheel/run
+          cd .venv-wheel/run
+          ../bin/lab-eval list
+          ../bin/lab-eval run demo-oracle --profile demo --display none
+          # Artifacts land in the working directory, never in site-packages.
+          test -f dashboard/index.html
+          ls logs/*.eval
+          site="$(../bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+          test ! -e "$site/logs"
+          test ! -e "$site/models.json"
+          test ! -e "$site/dashboard/index.html"
+          cd ../..
+          rm -rf dist-ci .venv-wheel
+      - name: Run offline demo pipeline & dashboard build
+        run: |
+          .venv/bin/python bench.py list
+          .venv/bin/python bench.py run demo-oracle --profile demo --display none
+          .venv/bin/python bench.py run demo-oracle --profile demo --suites coding-tasks,agentic,sci-ui-bench --allow-host-exec --display none
+          .venv/bin/python bench.py summary
+          .venv/bin/python bench.py dashboard --build-only

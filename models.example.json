@@ -1,0 +1,42 @@
+{
+  "demo-oracle": {
+    "adapter": "demo-oracle",
+    "model_id": "demo-oracle-v2",
+    "tier": "local",
+    "default_effort": "medium",
+    "notes": "Offline deterministic reference oracle for verifying simulators, graders, and dashboard without API keys. Never a model result."
+  },
+  "local-openai": {
+    "adapter": "openai",
+    "base_url": "http://127.0.0.1:8000",
+    "model_id": "your-local-model-id",
+    "auth_token_env": "LOCAL_LLM_API_KEY",
+    "tier": "local",
+    "default_effort": "medium",
+    "notes": "Any OpenAI-compatible local server (vLLM, llama.cpp, MLX, Ollama) through inspect-native. A base_url requires its own auth_token_env (any non-empty value if the server ignores auth)."
+  },
+  "local-anthropic": {
+    "adapter": "anthropic-local",
+    "base_url": "http://127.0.0.1:8001",
+    "model_id": "your-local-model-id",
+    "auth_token_env": "LOCAL_ANTHROPIC_TOKEN",
+    "tier": "local",
+    "default_effort": "medium",
+    "notes": "Anthropic-compatible local endpoint driven through the claude CLI (claude-cli harness) with an isolated CLAUDE_CONFIG_DIR."
+  },
+  "claude-sonnet": {
+    "adapter": "claude",
+    "model_id": "claude-sonnet-5-5",
+    "tier": "cloud",
+    "default_effort": "medium",
+    "notes": "Placeholder: replace model_id with the current Claude model id you want to test. Inspect native API (ANTHROPIC_API_KEY) or explicit --harness claude-cli."
+  },
+  "openai-gpt": {
+    "adapter": "openai",
+    "model_id": "your-openai-model-id",
+    "auth_token_env": "OPENAI_API_KEY",
+    "tier": "cloud",
+    "default_effort": "medium",
+    "notes": "Placeholder: replace model_id with the current OpenAI model id you want to test. Direct OpenAI API through inspect-native; refused while OPENAI_BASE_URL is set without an explicit base_url."
+  }
+}
