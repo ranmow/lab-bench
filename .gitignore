@@ -9,5 +9,6 @@ __pycache__/
 models.json
 logs/
 results/
+out/
 dashboard/index.html
 *.eval

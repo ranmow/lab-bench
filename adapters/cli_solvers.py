@@ -5,7 +5,8 @@ Two families of solvers live here:
 * **Offline demo-oracle solvers** (``v1_demo_oracle_solver``,
   ``v2_demo_oracle_solver``, ``bio_demo_oracle_solver``,
   ``chem_demo_oracle_solver``, ``genomics_demo_oracle_solver``,
-  ``robotics_demo_oracle_solver``, ``frontier_demo_oracle_solver``), one per
+  ``robotics_demo_oracle_solver``, ``frontier_demo_oracle_solver``,
+  ``cell_demo_oracle_solver``, ``foundry_demo_oracle_solver``), one per
   simulator suite; host-executing suites ship their own. They call each suite's
   reference oracle and write the finished engine state into Inspect's ``store()``
   under the exact key that suite's scorer reads. No model, no network, no API
@@ -60,6 +61,10 @@ from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import store
 
 from tasks.bio_workflows import bio_call_tool, bio_init_state, solve_bio_oracle
+from tasks.biofoundry_ops import STORE_KEY as FOUNDRY_STATE_KEY
+from tasks.biofoundry_ops import foundry_init_state, solve_foundry_oracle
+from tasks.cell_culture import STORE_KEY as CELL_STATE_KEY
+from tasks.cell_culture import cell_init_state, solve_cell_oracle
 from tasks.chem_discovery import STORE_KEY as CHEM_STATE_KEY
 from tasks.chem_discovery import chem_init_state, solve_chem_oracle
 from tasks.closed_loop_sim import _STATE_KEY as V1_STATE_KEY
@@ -79,9 +84,11 @@ from tasks.robotics_hardware import robotics_init_state, solve_robotics_oracle
 
 __all__ = [
     "BIO_STATE_KEY",
+    "CELL_STATE_KEY",
     "CHEM_STATE_KEY",
     "CLI_ADAPTERS",
     "FRONTIER_STATE_KEY",
+    "FOUNDRY_STATE_KEY",
     "GENOMICS_STATE_KEY",
     "MCP_MODULES",
     "MCP_SERVER_NAME",
@@ -93,10 +100,12 @@ __all__ = [
     "bio_demo_oracle_solver",
     "build_claude_command",
     "build_cli_env",
+    "cell_demo_oracle_solver",
     "chem_demo_oracle_solver",
     "cli_agentic_solver",
     "cli_mcp_sim_solver",
     "cli_text_solver",
+    "foundry_demo_oracle_solver",
     "frontier_demo_oracle_solver",
     "genomics_demo_oracle_solver",
     "resolve_auth_token",
@@ -119,6 +128,8 @@ STATE_KEYS: dict[str, str] = {
     "genomics-crispr": GENOMICS_STATE_KEY,
     "robotics-hardware": ROBOTICS_STATE_KEY,
     "frontier-autonomy": FRONTIER_STATE_KEY,
+    "cell-culture": CELL_STATE_KEY,
+    "biofoundry-ops": FOUNDRY_STATE_KEY,
 }
 
 # MCP module -> suite it serves. The CLI solver refuses any other module.
@@ -130,6 +141,8 @@ MCP_MODULES: dict[str, str] = {
     "adapters.genomics_crispr_mcp": "genomics-crispr",
     "adapters.robotics_hardware_mcp": "robotics-hardware",
     "adapters.frontier_autonomy_mcp": "frontier-autonomy",
+    "adapters.cell_culture_mcp": "cell-culture",
+    "adapters.biofoundry_ops_mcp": "biofoundry-ops",
 }
 
 MCP_SERVER_NAME = "lab"
@@ -324,6 +337,32 @@ def frontier_demo_oracle_solver() -> Solver:
             frontier_call_tool(st, call["name"], call["arguments"])
         store().set(FRONTIER_STATE_KEY, st)
         state.output.completion = str(plan.get("answer", ""))
+        return state
+
+    return solve
+
+
+@solver
+def cell_demo_oracle_solver() -> Solver:
+    """cell-culture: drive the engine with its reference oracle, no model."""
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        st = solve_cell_oracle(_sample_world(state))
+        store().set(CELL_STATE_KEY, st)
+        state.output.completion = str(st.get("oracle_summary", ""))
+        return state
+
+    return solve
+
+
+@solver
+def foundry_demo_oracle_solver() -> Solver:
+    """biofoundry-ops: drive the engine with its reference oracle, no model."""
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        st = solve_foundry_oracle(_sample_world(state))
+        store().set(FOUNDRY_STATE_KEY, st)
+        state.output.completion = str(st.get("oracle_summary", ""))
         return state
 
     return solve
@@ -828,6 +867,18 @@ def _build_server(mcp_module: str, world: dict[str, Any]) -> Any:
             vision_only=bool(world.get("vision_only", False))
         )
         server.state = frontier_init_state(world, artifact_dir=None)
+        return server
+    if suite == "cell-culture":
+        from adapters.cell_culture_mcp import build_cell_server
+
+        server = build_cell_server()
+        server.state = cell_init_state(world)
+        return server
+    if suite == "biofoundry-ops":
+        from adapters.biofoundry_ops_mcp import build_foundry_server
+
+        server = build_foundry_server()
+        server.state = foundry_init_state(world)
         return server
     raise ValueError(
         f"unsupported MCP module {mcp_module!r}; expected one of {sorted(MCP_MODULES)}"

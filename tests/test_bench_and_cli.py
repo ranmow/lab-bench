@@ -40,6 +40,8 @@ SIM_SUITES = (
     "genomics-crispr",
     "robotics-hardware",
     "frontier-autonomy",
+    "cell-culture",
+    "biofoundry-ops",
 )
 HOST_SUITES = ("coding-tasks", "agentic", "sci-ui-bench")
 
@@ -116,12 +118,12 @@ def test_list_falls_back_to_example_models(tmp_path):
     assert not (tmp_path / "missing.json").exists()
 
 
-def test_suite_taxonomy_and_wiring_cover_all_ten_suites():
+def test_suite_taxonomy_and_wiring_cover_all_twelve_suites():
     assert bench.SIMULATOR_SUITES == SIM_SUITES
     assert bench.HOST_EXEC_SUITES == HOST_SUITES
     assert bench.DEFAULT_RUN_SUITES == list(SIM_SUITES)
     assert set(bench.SUITES) == set(SIM_SUITES) | set(HOST_SUITES)
-    assert len(bench.SUITES) == 10
+    assert len(bench.SUITES) == 12
     for name, meta in bench.SUITES.items():
         assert meta["host_exec"] is (name in HOST_SUITES)
         assert ("HOST-EXEC" in meta["tags"]) is (name in HOST_SUITES)
@@ -145,6 +147,8 @@ def test_profile_seeds_and_override_per_suite():
         "genomics-crispr": 8,
         "robotics-hardware": 8,
         "frontier-autonomy": 8,
+        "cell-culture": 8,
+        "biofoundry-ops": 8,
         "coding-tasks": 10,
         "agentic": 10,
         "sci-ui-bench": 10,
@@ -307,7 +311,7 @@ def demo_logs(tmp_path_factory):
 
 def test_demo_run_scores_perfectly(demo_logs):
     eval_files = sorted(demo_logs.glob("*.eval"))
-    assert len(eval_files) == len(SIM_SUITES) == 7
+    assert len(eval_files) == len(SIM_SUITES) == 9
     runs, payload = _suite_runs(demo_logs)
     assert set(runs) == set(SIM_SUITES)
     for suite in SIM_SUITES:
@@ -321,7 +325,7 @@ def test_demo_run_scores_perfectly(demo_logs):
 
 
 def test_default_demo_run_covers_every_simulator_suite(tmp_path):
-    """No --suites: the default run is all seven simulator suites, no opt-in."""
+    """No --suites: the default run is all nine simulator suites, no opt-in."""
     logs = tmp_path / "logs"
     proc = run_bench(
         "run",
@@ -338,7 +342,7 @@ def test_default_demo_run_covers_every_simulator_suite(tmp_path):
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     runs, payload = _suite_runs(logs)
-    assert set(runs) == set(SIM_SUITES) and len(payload["runs"]) == 7
+    assert set(runs) == set(SIM_SUITES) and len(payload["runs"]) == 9
     for suite, run in runs.items():
         _assert_perfect(run, "demo-oracle")
         assert run["verdict"] == "DEMO", suite
@@ -809,6 +813,8 @@ if servers and "lab" in servers:
     else:
         import importlib
         engine, attr, oracle = {
+            "adapters.biofoundry_ops_mcp": ("biofoundry_ops", "foundry_call_tool", "solve_foundry_oracle"),
+            "adapters.cell_culture_mcp": ("cell_culture", "cell_call_tool", "solve_cell_oracle"),
             "adapters.closed_loop_mcp": ("closed_loop_sim", "v1_call_tool", "solve_v1_oracle"),
             "adapters.closed_loop_v2_mcp": ("closed_loop_v2", "v2_call_tool", "solve_v2_oracle"),
             "adapters.chem_discovery_mcp": ("chem_discovery", "chem_call_tool", "solve_chem_oracle"),
@@ -911,7 +917,7 @@ def test_claude_cli_harness_end_to_end_with_fake_cli(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
     runs, payload = _suite_runs(logs)
-    assert set(runs) == set(bench.SUITES) and len(runs) == 10
+    assert set(runs) == set(bench.SUITES) and len(runs) == 12
     for run in runs.values():
         _assert_perfect(run, "claude-cli")
         assert run["model"] == "fake-claude"
@@ -1375,8 +1381,7 @@ def test_track_mcp_serve_persists_latch_across_restart_and_blocks_control_plane(
         out1,
     )
     replies1 = {
-        r["id"]: r
-        for r in (json.loads(line) for line in out1.getvalue().splitlines())
+        r["id"]: r for r in (json.loads(line) for line in out1.getvalue().splitlines())
     }
     assert replies1[3]["error"]["code"] == -32601
     assert replies1[4]["error"]["code"] == -32601
@@ -1436,4 +1441,6 @@ def test_sci_ui_preflight_fails_before_earlier_suites_run(tmp_path):
     )
     assert proc.returncode == 2
     assert "Node.js" in proc.stderr
-    assert not list(logs.glob("*.eval")), "coding-tasks must not run if sci-ui preflight fails"
+    assert not list(logs.glob("*.eval")), (
+        "coding-tasks must not run if sci-ui preflight fails"
+    )

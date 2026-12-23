@@ -4,7 +4,7 @@
 
 `lab-eval` has two distinct categories of suites with different security properties:
 
-1. **Pure-Python Simulated Suites (`closed-loop`, `closed-loop-v2`, `bio-workflows`, `chem-discovery`, `genomics-crispr`, `robotics-hardware`, `frontier-autonomy`):**
+1. **Pure-Python Simulated Suites (`closed-loop`, `closed-loop-v2`, `bio-workflows`, `chem-discovery`, `genomics-crispr`, `robotics-hardware`, `frontier-autonomy`, `cell-culture`, `biofoundry-ops`):**
    - Run strictly inside Python tool boundaries (Inspect native `@tool` or stdio MCP with `--tools ""`).
    - Do **not** execute model-generated code, shell commands, or real lab hardware.
    - Safe to run by default on any workstation.

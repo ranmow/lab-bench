@@ -13,6 +13,8 @@ Grader version `2.1.0`.
 - `bio-workflows` (32 cases): eight wet-lab workflow families, from mid-run fault recovery and instrument-stop root cause analysis to Bliss synergy and stale-approval replay.
 - `chem-discovery` (16 cases), `genomics-crispr` (16 cases) and `robotics-hardware` (24 cases): simulated domain suites with negative controls.
 - `frontier-autonomy` (24 cases): calibrated autonomy under a standing grant, a four-day campaign with memory, and physical QC from PNG images.
+- `cell-culture` (24 cases): passaging and QC from raw flask telemetry and mycoplasma luminescence with kit controls (healthy, quarantine-and-discard and invalid-kit-retest rotation), 384-well IC50/CC50 counter-screening where only interior replicates give a real Z' under edge evaporation, and shared-cabinet seeding/transfection scheduling under an out-of-incubator hold limit with a hash-bound dry-run proof of infeasibility.
+- `biofoundry-ops` (40 cases): discrete-event multi-instrument workcell scheduling with hold-time ceilings, mid-run fault re-routing and infeasible-overload halt controls; Golden Gate Type IIS assembly planning from raw ng/uL with 4-bp junction orthogonality and sequence-QC lot selection; Test-and-Scale-Up strain QC over six clones with decoy highest-titer-defective seeds; Gibson assembly with primer Tm/hairpin screening and a methylation-aware enzyme panel; countable-window dilution math and raw-mm colony picking with doublet/clump/satellite checks.
 - `coding-tasks` (5 tasks), `agentic` (3 temp-git-repo tasks) and `sci-ui-bench` (3 offline scientific interface tasks): host-executed, behind an explicit `--allow-host-exec` opt-in enforced in the task factories.
 
 ### Scoring

@@ -75,6 +75,8 @@ TRACK_SUITES = (
     "genomics-crispr",
     "robotics-hardware",
     "frontier-autonomy",
+    "cell-culture",
+    "biofoundry-ops",
 )
 SIMULATOR_SUITES = ("closed-loop", "closed-loop-v2", "bio-workflows", *TRACK_SUITES)
 HOST_EXEC_SUITES = ("coding-tasks", "agentic", "sci-ui-bench")
@@ -113,6 +115,16 @@ SUITES: dict[str, dict[str, Any]] = {
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "standing grants, campaign memory, multimodal physical QC",
+    },
+    "cell-culture": {
+        "host_exec": False,
+        "tags": ["simulated", "no-host-exec", "seeded"],
+        "description": "passaging QC, IC50/CC50 counter-screens, live-cell scheduling",
+    },
+    "biofoundry-ops": {
+        "host_exec": False,
+        "tags": ["simulated", "no-host-exec", "seeded"],
+        "description": "workcell scheduling, Golden Gate + Gibson assembly, strain QC, colony picking",
     },
     "coding-tasks": {
         "host_exec": True,
@@ -183,6 +195,20 @@ SIMULATOR_TASKS: dict[str, tuple[str, str, str, str, str]] = {
         "SYSTEM_PROMPT_FRONTIER",
         "adapters.frontier_autonomy_mcp",
         "frontier_demo_oracle_solver",
+    ),
+    "cell-culture": (
+        "tasks.cell_culture",
+        "cell_culture",
+        "SYSTEM_PROMPT_CELL",
+        "adapters.cell_culture_mcp",
+        "cell_demo_oracle_solver",
+    ),
+    "biofoundry-ops": (
+        "tasks.biofoundry_ops",
+        "biofoundry_ops",
+        "SYSTEM_PROMPT_FOUNDRY",
+        "adapters.biofoundry_ops_mcp",
+        "foundry_demo_oracle_solver",
     ),
 }
 

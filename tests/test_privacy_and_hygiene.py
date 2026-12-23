@@ -399,6 +399,8 @@ _SIMULATOR_SUITES = (
     "genomics-crispr",
     "robotics-hardware",
     "frontier-autonomy",
+    "cell-culture",
+    "biofoundry-ops",
 )
 _HOST_EXEC_SUITES = ("coding-tasks", "agentic", "sci-ui-bench")
 _ALL_SUITES = _SIMULATOR_SUITES + _HOST_EXEC_SUITES

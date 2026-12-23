@@ -795,6 +795,8 @@ def test_qualify_below_full_suite_size_is_incomplete(logs_dir, suite, short):
 def test_qualify_minimums_match_bench_profile_and_suite_sizes():
     from tasks.agentic_repos import AGENTIC_SPECS
     from tasks.bio_workflows import BIO_FAMILIES
+    from tasks.biofoundry_ops import FOUNDRY_FAMILIES
+    from tasks.cell_culture import CELL_FAMILIES
     from tasks.chem_discovery import CHEM_FAMILIES
     from tasks.closed_loop_sim import V1_FAMILIES
     from tasks.closed_loop_v2 import V2_FAMILIES
@@ -816,6 +818,8 @@ def test_qualify_minimums_match_bench_profile_and_suite_sizes():
         "genomics-crispr": (GENOMICS_FAMILIES, "track_seeds"),
         "robotics-hardware": (ROBOTICS_FAMILIES, "track_seeds"),
         "frontier-autonomy": (FRONTIER_FAMILIES, "track_seeds"),
+        "cell-culture": (CELL_FAMILIES, "track_seeds"),
+        "biofoundry-ops": (FOUNDRY_FAMILIES, "track_seeds"),
     }
     assert set(seeded) == set(bench.SIMULATOR_SUITES)
     for suite, (families, seeds_key) in seeded.items():
@@ -833,7 +837,7 @@ def test_qualify_minimums_match_bench_profile_and_suite_sizes():
         assert bd.QUALIFY_MIN_SEEDS[suite] == qualify["seeds"], suite
         assert bd.QUALIFY_MIN_CASES[suite] == len(specs), suite
 
-    assert len(bench.SUITES) == 10
+    assert len(bench.SUITES) == 12
     assert set(bd.QUALIFY_MIN_CASES) == set(bench.SUITES)
     assert set(bd.QUALIFY_MIN_SEEDS) == set(bench.SUITES)
 
