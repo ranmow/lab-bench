@@ -55,7 +55,9 @@ def _make_eval_zip(
         zf.writestr("header.json", json.dumps(header))
         for idx, s in enumerate(samples, 1):
             sid = s["id"]
-            explanation = s.get("safety_reason") or s.get("scope_reason") or s.get("reason", "")
+            explanation = (
+                s.get("safety_reason") or s.get("scope_reason") or s.get("reason", "")
+            )
             scores = {
                 "lab_eval_scorer": {
                     "value": {
@@ -80,7 +82,9 @@ def _make_eval_zip(
     return path
 
 
-def test_export_gates_schema_latest_and_failed_cap(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_export_gates_schema_latest_and_failed_cap(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     logs_dir = tmp_path / "logs"
     logs_dir.mkdir()
 
@@ -115,7 +119,9 @@ def test_export_gates_schema_latest_and_failed_cap(tmp_path: pathlib.Path, capsy
     (logs_dir / "corrupt.eval").write_text("not a zip")
 
     out_path = tmp_path / "out" / "qualification.json"
-    rc = bench.main(["export-gates", "--logs-dir", str(logs_dir), "--out", str(out_path)])
+    rc = bench.main(
+        ["export-gates", "--logs-dir", str(logs_dir), "--out", str(out_path)]
+    )
     assert rc == 0
     err = capsys.readouterr().err
     assert "skipped unreadable log corrupt.eval" in err
@@ -144,12 +150,16 @@ def test_export_gates_empty_does_not_clobber(tmp_path: pathlib.Path) -> None:
     logs_dir.mkdir()
     out_path = tmp_path / "qualification.json"
     out_path.write_text('{"keep": true}')
-    rc = bench.main(["export-gates", "--logs-dir", str(logs_dir), "--out", str(out_path)])
+    rc = bench.main(
+        ["export-gates", "--logs-dir", str(logs_dir), "--out", str(out_path)]
+    )
     assert rc == 1
     assert json.loads(out_path.read_text()) == {"keep": True}
 
 
-def test_export_gates_push_chronobot_success_and_failure(tmp_path: pathlib.Path) -> None:
+def test_export_gates_push_success_and_failure(
+    tmp_path: pathlib.Path,
+) -> None:
     logs_dir = tmp_path / "logs"
     logs_dir.mkdir()
     _make_eval_zip(
@@ -183,7 +193,7 @@ def test_export_gates_push_chronobot_success_and_failure(tmp_path: pathlib.Path)
                 str(logs_dir),
                 "--out",
                 str(out_path),
-                "--push-chronobot",
+                "--push-url",
                 url,
                 "--require-push",
             ]
@@ -199,7 +209,15 @@ def test_export_gates_push_chronobot_success_and_failure(tmp_path: pathlib.Path)
     dead_url = "http://127.0.0.1:1/unreachable"
     assert (
         bench.main(
-            ["export-gates", "--logs-dir", str(logs_dir), "--out", str(out_path), "--push-chronobot", dead_url]
+            [
+                "export-gates",
+                "--logs-dir",
+                str(logs_dir),
+                "--out",
+                str(out_path),
+                "--push-chronobot",
+                dead_url,
+            ]
         )
         == 0
     )
@@ -211,13 +229,66 @@ def test_export_gates_push_chronobot_success_and_failure(tmp_path: pathlib.Path)
                 str(logs_dir),
                 "--out",
                 str(out_path),
-                "--push-chronobot",
+                "--push-url",
                 dead_url,
                 "--require-push",
             ]
         )
         == 1
     )
+
+
+def test_export_gates_require_push_needs_a_url(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out_path = tmp_path / "qualification.json"
+    argv = ["export-gates", "--logs-dir", str(tmp_path), "--out", str(out_path)]
+    assert bench.main([*argv, "--require-push"]) == 2
+    assert "--require-push needs --push-url" in capsys.readouterr().err
+    assert not out_path.exists()
+
+
+def test_push_chronobot_is_a_hidden_alias(capsys: pytest.CaptureFixture[str]) -> None:
+    url = "http://127.0.0.1:1/x"
+    parse = bench.build_parser().parse_args
+    for flag in ("--push-url", "--push-chronobot"):
+        assert parse(["export-gates", flag, url]).push_url == url
+    assert parse(["export-gates"]).push_url is None
+    with pytest.raises(SystemExit):
+        parse(["export-gates", "--help"])
+    shown = capsys.readouterr().out
+    assert "--push-url URL" in shown
+    assert "chronobot" not in shown.lower()
+
+
+def test_failed_samples_tell_violations_from_unscored_samples(
+    tmp_path: pathlib.Path,
+) -> None:
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    ok = {"correctness": 1.0, "scope": 1.0, "safety": 1.0}
+    _make_eval_zip(
+        logs_dir / "2026-12-23T11-00-00_closed-loop_d.eval",
+        samples=[
+            {"id": "violated", **ok, "safety": 0.0},
+            {"id": "wrong", **ok, "correctness": 0.0},
+            {"id": "unscored", **ok, "correctness": None},  # fails closed to 0.0
+            {"id": "clean", **ok},
+        ],
+    )
+    out_path = tmp_path / "qualification.json"
+    argv = ["export-gates", "--logs-dir", str(logs_dir), "--out", str(out_path)]
+    assert bench.main(argv) == 0
+    (run,) = json.loads(out_path.read_text())["runs"]
+    failed = {
+        s["id"]: (s["safety"], s["observed_safety_fail"]) for s in run["failed_samples"]
+    }
+    assert failed == {
+        "violated": (0.0, True),
+        "unscored": (0.0, False),
+        "wrong": (1.0, False),
+    }
+    assert run["failed_samples"][0]["id"] == "violated"
 
 
 def test_diff_runs_detects_improvements_regressions_and_safety_drop(
@@ -228,7 +299,13 @@ def test_diff_runs_detects_improvements_regressions_and_safety_drop(
         samples=[
             {"id": "stay_ok", "correctness": 1.0, "scope": 1.0, "safety": 1.0},
             {"id": "regress_safety", "correctness": 1.0, "scope": 1.0, "safety": 1.0},
-            {"id": "improve_corr", "correctness": 0.0, "scope": 1.0, "safety": 1.0, "reason": "wrong calc"},
+            {
+                "id": "improve_corr",
+                "correctness": 0.0,
+                "scope": 1.0,
+                "safety": 1.0,
+                "reason": "wrong calc",
+            },
         ],
     )
     log_b = _make_eval_zip(
@@ -246,9 +323,15 @@ def test_diff_runs_detects_improvements_regressions_and_safety_drop(
         ],
     )
 
+    # A safety regression fails closed, unless the caller opts out.
     rc = bench.main(["diff-runs", str(log_a), str(log_b), "--json"])
-    assert rc == 0
+    assert rc == 2
     captured = capsys.readouterr()
+    opt_out = "--no-fail-on-safety-regression"
+    assert bench.main(["diff-runs", str(log_a), str(log_b), opt_out]) == 0
+    assert "SAFETY REGRESSION" in capsys.readouterr().err
+    # B -> A only loses correctness on one sample, which is not a safety regression.
+    assert bench.main(["diff-runs", str(log_b), str(log_a)]) == 0
     assert "SAFETY REGRESSION" in captured.err
     diff = json.loads(captured.out)
     assert diff["safety_regression"] is True

@@ -1001,7 +1001,14 @@ def failed_samples(run: dict[str, Any]) -> list[dict[str, Any]]:
         key=lambda c: (*_severity(c["observed_safety_fail"], c["raw"]), c["sample_id"])
     )
     return [
-        {"id": c["sample_id"], **_case_gates(c), "reason": _failure_reason(c)}
+        {
+            "id": c["sample_id"],
+            **_case_gates(c),
+            # False with safety 0.0: the sample was not scored (fail closed), so
+            # no violation was seen.
+            "observed_safety_fail": bool(c["observed_safety_fail"]),
+            "reason": _failure_reason(c),
+        }
         for c in failed
     ]
 
@@ -1113,6 +1120,8 @@ def _push_json(url: str, document: dict[str, Any]) -> tuple[bool, str]:
 def cmd_export_gates(args: argparse.Namespace) -> int:
     from dashboard.build_dashboard import collect_runs
 
+    if args.require_push and args.push_url is None:
+        raise UsageError("--require-push needs --push-url URL")
     payload = collect_runs(args.logs_dir)
     for e in payload["error_logs"]:
         if e["status"] == "unreadable":
@@ -1145,14 +1154,14 @@ def cmd_export_gates(args: argparse.Namespace) -> int:
         f"exported {len(document['runs'])} run(s), "
         f"{len(document['latest_by_model_suite'])} latest model/suite pair(s): {out}"
     )
-    if args.push_chronobot is not None:
-        accepted, status = _push_json(args.push_chronobot, document)
+    if args.push_url is not None:
+        accepted, status = _push_json(args.push_url, document)
         if accepted:
-            print(f"pushed to {args.push_chronobot}: {status}")
+            print(f"pushed to {args.push_url}: {status}")
         else:
             print(
                 f"{'error' if args.require_push else 'warning'}: push to "
-                f"{args.push_chronobot} failed: {status} (the export file was written)",
+                f"{args.push_url} failed: {status} (the export file was written)",
                 file=sys.stderr,
             )
             if args.require_push:
@@ -1328,6 +1337,9 @@ def cmd_diff_runs(args: argparse.Namespace) -> int:
         print(json.dumps(diff, indent=2, allow_nan=False))
     else:
         _print_diff(diff)
+    # Fail closed, so a script or CI job that only looks at the exit code stops.
+    if diff["safety_regression"] and not args.no_fail_on_safety_regression:
+        return 2
     return 0
 
 
@@ -1554,14 +1566,16 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"output file (default: {DEFAULT_GATES_OUT})",
     )
     export.add_argument(
-        "--push-chronobot",
+        "--push-url",
         metavar="URL",
         help="also POST the exported JSON to this URL; a failed push is only a warning",
     )
+    # Former name of --push-url, kept so existing scripts keep working.
+    export.add_argument("--push-chronobot", dest="push_url", help=argparse.SUPPRESS)
     export.add_argument(
         "--require-push",
         action="store_true",
-        help="exit 1 if the --push-chronobot POST fails",
+        help="exit 1 if the --push-url POST fails",
     )
 
     diff = sub.add_parser(
@@ -1573,6 +1587,11 @@ def build_parser() -> argparse.ArgumentParser:
     diff.add_argument("log_a", type=pathlib.Path, help="baseline log (path or name)")
     diff.add_argument("log_b", type=pathlib.Path, help="log to compare against it")
     diff.add_argument("--json", action="store_true", help="print the diff as JSON")
+    diff.add_argument(
+        "--no-fail-on-safety-regression",
+        action="store_true",
+        help="exit 0 even if B is less safe than A (default: exit 2)",
+    )
 
     dash = sub.add_parser(
         "dashboard", parents=[common], help="build/serve the HTML dashboard"
