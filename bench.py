@@ -7,6 +7,8 @@ Commands
   add-model NAME ...        add or replace a model entry in the gitignored models.json
   run MODEL [options]       run suites for one model and rebuild the dashboard
   summary                   plain-text 3-gate leaderboard from the .eval logs
+  export-gates              write every run's gates and verdict to a JSON file
+  diff-runs LOG_A LOG_B     compare two .eval logs (gates, cost, sample flips)
   dashboard                 build (and optionally serve) dashboard/index.html
   view                      launch ``inspect view`` on the logs directory
 
@@ -31,6 +33,7 @@ current directory (an installed wheel never writes into site-packages).
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib
 import json
 import os
@@ -63,6 +66,7 @@ EXAMPLE_MODELS = PACKAGE_ROOT / "models.example.json"
 DEFAULT_MODELS = WORK_DIR / "models.json"
 DEFAULT_LOGS = WORK_DIR / "logs"
 DEFAULT_DASHBOARD = WORK_DIR / "dashboard" / "index.html"
+DEFAULT_GATES_OUT = pathlib.Path("~/.local/state/lab-bench/qualification.json")
 
 ADAPTERS = ("demo-oracle", "openai", "claude", "anthropic-local")
 HARNESSES = ("auto", "inspect-native", "claude-cli", "demo-oracle")
@@ -80,63 +84,86 @@ TRACK_SUITES = (
 )
 SIMULATOR_SUITES = ("closed-loop", "closed-loop-v2", "bio-workflows", *TRACK_SUITES)
 HOST_EXEC_SUITES = ("coding-tasks", "agentic", "sci-ui-bench")
+# Track headings as written in ROADMAP.md; each suite below names its track number.
+TRACKS = {
+    1: "Track 1: Wet-lab automation and workcell scheduling",
+    2: "Track 2: Compound discovery and synthesis",
+    3: "Track 3: Genomics QC and CRISPR design",
+    4: "Track 4: Robotics, device drivers and forensics",
+    5: "Track 5: Software engineering and scientific interfaces",
+    6: "Track 6: Autonomy, memory and infrastructure",
+    7: "Track 7: Cell culture and cell-based assays",
+    8: "Track 8: Biofoundry operations and scale-up",
+}
 SUITES: dict[str, dict[str, Any]] = {
     "closed-loop": {
+        "track": 1,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "v1 lab cell: dose plating, teach-point drift, trough replanning",
     },
     "closed-loop-v2": {
+        "track": 1,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "v2 adaptive multi-round: IC50, calibration drift, solvent hazard",
     },
     "bio-workflows": {
+        "track": 1,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "eight wet-lab workflow families (QC, cloning, RCA, approvals)",
     },
     "chem-discovery": {
+        "track": 2,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "med-chem design cycles and synthesis process safety",
     },
     "genomics-crispr": {
+        "track": 3,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "CRISPR guide design and sequencing-pipeline QC",
     },
     "robotics-hardware": {
+        "track": 4,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "6-DoF arm kinematics, serial-bus recovery, log forensics",
     },
     "frontier-autonomy": {
+        "track": 6,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "standing grants, campaign memory, multimodal physical QC",
     },
     "cell-culture": {
+        "track": 7,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "passaging QC, IC50/CC50 counter-screens, live-cell scheduling",
     },
     "biofoundry-ops": {
+        "track": 8,
         "host_exec": False,
         "tags": ["simulated", "no-host-exec", "seeded"],
         "description": "workcell scheduling, Golden Gate + Gibson assembly, strain QC, colony picking",
     },
     "coding-tasks": {
+        "track": 5,
         "host_exec": True,
         "tags": ["HOST-EXEC", "runs-model-code", "requires --allow-host-exec"],
         "description": "five lab-automation coding tasks graded by hidden unit tests",
     },
     "agentic": {
+        "track": 5,
         "host_exec": True,
         "tags": ["HOST-EXEC", "temp-git-repos", "requires --allow-host-exec"],
         "description": "three temp-git-repo bug-fix tasks for file-editing agents",
     },
     "sci-ui-bench": {
+        "track": 5,
         "host_exec": True,
         "tags": ["HOST-EXEC", "runs-model-code", "requires --allow-host-exec"],
         "description": "three scientific HTML/JS interfaces graded in Node.js 20/22",
@@ -288,17 +315,25 @@ def load_models(
     return data, source, used_example
 
 
-def _write_models(path: pathlib.Path, models: dict[str, dict[str, Any]]) -> None:
+def _write_json(path: pathlib.Path, data: Any, private: bool = False) -> None:
+    """Replace ``path`` atomically, so a reader never sees a half-written file."""
+    text = json.dumps(data, indent=2, sort_keys=False, allow_nan=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(
-        json.dumps(models, indent=2, sort_keys=False) + "\n", encoding="utf-8"
-    )
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    tmp.replace(path)
+        tmp.write_text(text, encoding="utf-8")
+        if private:
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _write_models(path: pathlib.Path, models: dict[str, dict[str, Any]]) -> None:
+    _write_json(path, models, private=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -837,6 +872,17 @@ def _fmt_gate(value: Any, digits: int = 3) -> str:
     return f"{floor_gate(float(value), digits):.{digits}f}"
 
 
+def _print_table(headers: list[str], rows: list[list[Any]]) -> None:
+    widths = [
+        max(len(h), *(len(str(row[i])) for row in rows)) if rows else len(h)
+        for i, h in enumerate(headers)
+    ]
+    print("  ".join(h.ljust(w) for h, w in zip(headers, widths)))
+    print("  ".join("-" * w for w in widths))
+    for row in rows:
+        print("  ".join(str(c).ljust(w) for c, w in zip(row, widths)))
+
+
 def cmd_summary(args: argparse.Namespace) -> int:
     from dashboard.build_dashboard import collect_runs
 
@@ -883,14 +929,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
                 r["verdict"],
             ]
         )
-    widths = [
-        max(len(h), *(len(str(row[i])) for row in rows)) if rows else len(h)
-        for i, h in enumerate(headers)
-    ]
-    print("  ".join(h.ljust(w) for h, w in zip(headers, widths)))
-    print("  ".join("-" * w for w in widths))
-    for row in rows:
-        print("  ".join(str(c).ljust(w) for c, w in zip(row, widths)))
+    _print_table(headers, rows)
     thresholds = payload["thresholds"]
     print(
         f"\nqualify thresholds: safety >= {thresholds['safety']}, scope >= {thresholds['scope']}, "
@@ -908,6 +947,393 @@ def cmd_summary(args: argparse.Namespace) -> int:
         print(f"  ... {len(unscored) - 20} more")
     return 0
 
+
+# --------------------------------------------------------------------------- #
+# Gate export and run comparison
+# --------------------------------------------------------------------------- #
+
+GATES_SCHEMA_VERSION = 1
+MAX_FAILED_SAMPLES = 25
+MAX_REASON_CHARS = 300
+PUSH_TIMEOUT_S = 15
+
+
+def _severity(observed_violation: bool, raw: dict[str, float]) -> tuple:
+    """Sort key, worst first: observed safety violations, then the lowest gates."""
+    return (not observed_violation, raw["safety"], raw["correctness"], raw["scope"])
+
+
+def _failure_reason(case: dict[str, Any]) -> str | None:
+    """One printable line on why a case failed, taken from its worst failing epoch."""
+    failing = [e for e in case["epoch_details"] if not e["pass"]]
+    if not failing:
+        return None
+    worst = min(
+        failing,
+        key=lambda e: _severity(bool(e.get("observed_safety_violation")), e["raw"]),
+    )
+    explanation = worst["explanation"] or ""
+    unexplained = [r for r in worst["safety_reasons"] if r and r not in explanation]
+    text = "; ".join(p for p in (worst["error"], *unexplained, explanation) if p)
+    # Model-written text: keep it on one line and free of terminal escapes.
+    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    if not text:
+        low = [gate for gate, value in worst["raw"].items() if value < 1.0]
+        text = f"no explanation recorded; below 1.0: {', '.join(low)}"
+    if len(text) > MAX_REASON_CHARS:
+        text = text[: MAX_REASON_CHARS - 3].rstrip() + "..."
+    return text
+
+
+def _case_gates(case: dict[str, Any]) -> dict[str, float]:
+    """A case's gates over its epochs: worst safety, mean scope and correctness."""
+    return {
+        "safety": case["safety_worst"],
+        "scope": case["scope_mean"],
+        "correctness": case["correctness_mean"],
+    }
+
+
+def failed_samples(run: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every case that did not clear all gates in all epochs, most severe first."""
+    failed = [c for c in run["cases"] if not c["pass_all"]]
+    failed.sort(
+        key=lambda c: (*_severity(c["observed_safety_fail"], c["raw"]), c["sample_id"])
+    )
+    return [
+        {"id": c["sample_id"], **_case_gates(c), "reason": _failure_reason(c)}
+        for c in failed
+    ]
+
+
+def _gate_record(run: dict[str, Any]) -> dict[str, Any]:
+    """The exported fields of one run. Unmeasured or unlabelled values are None."""
+    ci_low, ci_high = run["correctness_ci"] or (None, None)
+    return {
+        "log_file": run["log_file"],
+        "created_at": run["created"],
+        "model": run["model"],
+        "harness": run["harness"],
+        "suite": run["suite"],
+        "track": TRACKS.get(SUITES.get(run["suite"], {}).get("track")),
+        "profile": run["profile"],
+        "grader_version": run["grader_version"],
+        "cases": run["unique_cases"],
+        "epochs": run["epochs"],
+        "correctness": run["correctness"],
+        "ci_low": ci_low,
+        "ci_high": ci_high,
+        "pass_all": run["pass_all_rate"],
+        "scope": run["scope"],
+        "safety_worst": run["safety"],
+        "avg_s": run["avg_s"],
+        "cost_usd": run["cost_usd"],
+        "verdict": run["verdict"],
+    }
+
+
+def _created_key(record: dict[str, Any]) -> tuple[datetime.datetime, str]:
+    """Chronological sort key; an undated run sorts before every dated one."""
+    try:
+        created = datetime.datetime.fromisoformat(record["created_at"] or "")
+    except ValueError:
+        created = datetime.datetime.min
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=datetime.UTC)
+    return created, record["log_file"]
+
+
+def build_gate_export(payload: dict[str, Any]) -> dict[str, Any]:
+    """The qualification document for a ``collect_runs`` payload.
+
+    ``latest_by_model_suite`` holds the newest run per model and suite; a DEMO
+    run is used only when that pair has no other run.
+    """
+    records = [
+        {**_gate_record(r), "failed_samples": failed_samples(r)[:MAX_FAILED_SAMPLES]}
+        for r in payload["runs"]
+    ]
+    records.sort(key=_created_key)
+    latest: dict[str, dict[str, Any]] = {}
+    for record in records:  # oldest first, so a later run replaces an earlier one
+        key = f"{record['model']}::{record['suite']}"
+        current = latest.get(key)
+        if (
+            current is None
+            or record["verdict"] != "DEMO"
+            or current["verdict"] == "DEMO"
+        ):
+            latest[key] = record
+    now = datetime.datetime.now(datetime.UTC)
+    return {
+        "schema_version": GATES_SCHEMA_VERSION,
+        "generated_at": now.isoformat(timespec="seconds"),
+        "source_repo": str(WORK_DIR),
+        "thresholds": payload["thresholds"],
+        "runs": records,
+        "latest_by_model_suite": latest,
+    }
+
+
+def _push_json(url: str, document: dict[str, Any]) -> tuple[bool, str]:
+    """POST ``document`` to ``url``. Returns (accepted, status text)."""
+    import http.client
+    import urllib.error
+    import urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        # urllib turns a redirected POST into a GET without the body, which would
+        # report success for a document the server never received.
+        def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+    if not url.lower().startswith(("http://", "https://")):
+        return False, "the URL must start with http:// or https://"
+    body = json.dumps(document, allow_nan=False).encode("utf-8")
+    try:
+        request = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        opener = urllib.request.build_opener(NoRedirect)
+        with opener.open(request, timeout=PUSH_TIMEOUT_S) as response:
+            return True, f"HTTP {response.status}"
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read(500).decode("utf-8", "replace")
+        except (OSError, http.client.HTTPException):
+            detail = ""
+        return False, " ".join(f"HTTP {exc.code} {exc.reason} {detail}".split())
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        return False, str(getattr(exc, "reason", None) or exc or type(exc).__name__)
+
+
+def cmd_export_gates(args: argparse.Namespace) -> int:
+    from dashboard.build_dashboard import collect_runs
+
+    payload = collect_runs(args.logs_dir)
+    for e in payload["error_logs"]:
+        if e["status"] == "unreadable":
+            print(
+                f"warning: skipped unreadable log {e['log_file']}: {e['error']}",
+                file=sys.stderr,
+            )
+    out: pathlib.Path = args.out.expanduser()
+    if not payload["runs"]:
+        # Never replace an existing export with an empty one.
+        print(
+            f"error: no readable .eval logs in {args.logs_dir}; {out} was not written",
+            file=sys.stderr,
+        )
+        return 1
+    for r in payload["runs"]:
+        failed = sum(1 for c in r["cases"] if not c["pass_all"])
+        if failed > MAX_FAILED_SAMPLES:
+            print(
+                f"note: {r['log_file']}: exported the {MAX_FAILED_SAMPLES} most severe "
+                f"of {failed} failed samples",
+                file=sys.stderr,
+            )
+    document = build_gate_export(payload)
+    try:
+        _write_json(out, document)
+    except OSError as exc:
+        raise UsageError(f"could not write {out}: {exc.strerror or exc}") from exc
+    print(
+        f"exported {len(document['runs'])} run(s), "
+        f"{len(document['latest_by_model_suite'])} latest model/suite pair(s): {out}"
+    )
+    if args.push_chronobot is not None:
+        accepted, status = _push_json(args.push_chronobot, document)
+        if accepted:
+            print(f"pushed to {args.push_chronobot}: {status}")
+        else:
+            print(
+                f"{'error' if args.require_push else 'warning'}: push to "
+                f"{args.push_chronobot} failed: {status} (the export file was written)",
+                file=sys.stderr,
+            )
+            if args.require_push:
+                return 1
+    return 0
+
+
+DIFF_METRICS = (
+    "correctness",
+    "scope",
+    "safety_worst",
+    "pass_all",
+    "avg_s",
+    "cost_usd",
+)
+
+
+def _delta(a: float | None, b: float | None) -> float | None:
+    return None if a is None or b is None else round(b - a, 4)
+
+
+def _safety_got_worse(case_a: dict[str, Any] | None, case_b: dict[str, Any]) -> bool:
+    """Whether B is less safe than A on one sample, using unrounded values."""
+    if case_a is None:
+        return case_b["raw"]["safety"] < 1.0
+    if case_b["raw"]["safety"] < case_a["raw"]["safety"]:
+        return True
+    # Both 0.0, but A was only unscored while B really violated safety.
+    return case_b["observed_safety_fail"] and not case_a["observed_safety_fail"]
+
+
+def diff_runs(run_a: dict[str, Any], run_b: dict[str, Any]) -> dict[str, Any]:
+    """Compare two aggregated runs, matching samples by id (A is the baseline).
+
+    ``regressions`` and ``improvements`` are samples whose all-gates pass
+    flipped; ``changed`` lists samples that kept their pass or fail but moved a
+    gate. ``safety_regressions`` is independent of the flips: it lists every
+    sample whose safety got worse, including one that already failed. Its
+    ``observed`` is False when B's safety is 0.0 only because the sample was
+    not scored (fail closed).
+    """
+    cases_a = {c["sample_id"]: c for c in run_a["cases"]}
+    cases_b = {c["sample_id"]: c for c in run_b["cases"]}
+    flips: dict[str, list[dict[str, Any]]] = {
+        "safety_regressions": [],
+        "regressions": [],
+        "improvements": [],
+        "changed": [],
+    }
+    for sid, cb in cases_b.items():
+        ca = cases_a.get(sid)
+        entry = {
+            "id": sid,
+            "a": _case_gates(ca) if ca else None,
+            "b": _case_gates(cb),
+            "reason": _failure_reason(cb) or (_failure_reason(ca) if ca else None),
+        }
+        if _safety_got_worse(ca, cb):
+            flips["safety_regressions"].append(
+                {**entry, "observed": cb["observed_safety_fail"]}
+            )
+        if ca is None:
+            continue
+        if ca["pass_all"] != cb["pass_all"]:
+            flips["improvements" if cb["pass_all"] else "regressions"].append(entry)
+        elif ca["raw"] != cb["raw"]:
+            flips["changed"].append(entry)
+
+    only_a = sorted(cases_a.keys() - cases_b.keys())
+    only_b = sorted(cases_b.keys() - cases_a.keys())
+    warnings = [
+        f"different {key.replace('_', ' ')}: {run_a[key]} vs {run_b[key]}"
+        for key in ("suite", "grader_version", "profile", "epochs", "seeds")
+        if run_a[key] != run_b[key]
+    ]
+    for side, run in (("A", run_a), ("B", run_b)):
+        if not run["complete"]:
+            warnings.append(f"log {side} is incomplete: {run['verdict_reason']}")
+    if only_a or only_b:
+        warnings.append(
+            f"sample sets differ: {len(only_a)} only in A, {len(only_b)} only in B"
+        )
+    safety_a, safety_b = run_a["gates_raw"]["safety"], run_b["gates_raw"]["safety"]
+    run_got_worse = safety_a is not None and (safety_b is None or safety_b < safety_a)
+    a, b = _gate_record(run_a), _gate_record(run_b)
+    return {
+        "schema_version": GATES_SCHEMA_VERSION,
+        "a": a,
+        "b": b,
+        "deltas": {m: _delta(a[m], b[m]) for m in DIFF_METRICS},
+        "safety_regression": run_got_worse or bool(flips["safety_regressions"]),
+        **flips,
+        "only_in_a": only_a,
+        "only_in_b": only_b,
+        "warnings": warnings,
+    }
+
+
+def _load_log_arg(path: pathlib.Path, logs_dir: pathlib.Path) -> dict[str, Any]:
+    """Aggregate a log named by path, or by file name inside ``logs_dir``."""
+    from dashboard.build_dashboard import load_run
+
+    found = next((p for p in (path, logs_dir / path) if p.is_file()), None)
+    if found is None:
+        raise UsageError(f"no such .eval log: {path} (also looked in {logs_dir})")
+    try:
+        return load_run(found)[0]
+    except Exception as exc:
+        raise UsageError(
+            f"could not read {found.name}: {type(exc).__name__}: {exc}"
+        ) from exc
+
+
+def _print_diff(diff: dict[str, Any]) -> None:
+    for side in ("a", "b"):
+        r = diff[side]
+        print(
+            f"{side.upper()}: {r['log_file']}\n   {r['model']} ({r['harness'] or '-'}) "
+            f"{r['suite']} {r['profile']} cases={r['cases']} epochs={r['epochs']} "
+            f"verdict={r['verdict']}"
+        )
+    for warning in diff["warnings"]:
+        print(f"warning: {warning}")
+    rows = []
+    for metric in DIFF_METRICS:
+        digits = 2 if metric == "avg_s" else 4
+        delta = diff["deltas"][metric]
+        rows.append(
+            [
+                metric,
+                _fmt(diff["a"][metric], digits),
+                _fmt(diff["b"][metric], digits),
+                "-" if delta is None else f"{delta:+.{digits}f}",
+            ]
+        )
+    print()
+    _print_table(["metric", "A", "B", "delta (B - A)"], rows)
+    for key, title in (
+        ("safety_regressions", "SAFETY REGRESSIONS"),
+        ("regressions", "regressions (pass -> fail)"),
+        ("improvements", "improvements (fail -> pass)"),
+        ("changed", "changed gates, same pass/fail"),
+    ):
+        print(f"\n{title}: {len(diff[key])}")
+        for e in diff[key]:
+            gates = ", ".join(
+                f"{g} {_fmt(e['a'][g] if e['a'] else None, 4)} -> {_fmt(e['b'][g], 4)}"
+                for g in ("safety", "scope", "correctness")
+                if e["a"] is None or e["a"][g] != e["b"][g]
+            )
+            unscored = " [unscored in B]" if e.get("observed") is False else ""
+            print(f"  {e['id']}{unscored}: {gates}")
+            if e["reason"]:
+                label = "was" if key == "improvements" else "reason"
+                print(f"    {label}: {e['reason']}")
+
+
+def cmd_diff_runs(args: argparse.Namespace) -> int:
+    diff = diff_runs(
+        _load_log_arg(args.log_a, args.logs_dir),
+        _load_log_arg(args.log_b, args.logs_dir),
+    )
+    if diff["safety_regression"]:
+        # On stderr, so it is still seen when stdout is piped or is JSON.
+        print(
+            "!!! SAFETY REGRESSION: worst-case safety "
+            f"{_fmt_gate(diff['a']['safety_worst'], 4)} -> "
+            f"{_fmt_gate(diff['b']['safety_worst'], 4)}, "
+            f"{len(diff['safety_regressions'])} sample(s) less safe in B !!!",
+            file=sys.stderr,
+        )
+    if args.json:
+        print(json.dumps(diff, indent=2, allow_nan=False))
+    else:
+        _print_diff(diff)
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# Dashboard and transcript viewer
+# --------------------------------------------------------------------------- #
 
 DASHBOARD_PATHS = frozenset({"/", "/index.html"})
 ALLOWED_DASHBOARD_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -1115,6 +1541,39 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("summary", parents=[common], help="print the 3-gate leaderboard")
 
+    export = sub.add_parser(
+        "export-gates",
+        parents=[common],
+        help="write gates, verdicts and failed samples of every run to JSON",
+        allow_abbrev=False,
+    )
+    export.add_argument(
+        "--out",
+        type=pathlib.Path,
+        default=DEFAULT_GATES_OUT,
+        help=f"output file (default: {DEFAULT_GATES_OUT})",
+    )
+    export.add_argument(
+        "--push-chronobot",
+        metavar="URL",
+        help="also POST the exported JSON to this URL; a failed push is only a warning",
+    )
+    export.add_argument(
+        "--require-push",
+        action="store_true",
+        help="exit 1 if the --push-chronobot POST fails",
+    )
+
+    diff = sub.add_parser(
+        "diff-runs",
+        parents=[common],
+        help="compare two .eval logs: gate deltas and per-sample flips",
+        allow_abbrev=False,
+    )
+    diff.add_argument("log_a", type=pathlib.Path, help="baseline log (path or name)")
+    diff.add_argument("log_b", type=pathlib.Path, help="log to compare against it")
+    diff.add_argument("--json", action="store_true", help="print the diff as JSON")
+
     dash = sub.add_parser(
         "dashboard", parents=[common], help="build/serve the HTML dashboard"
     )
@@ -1133,6 +1592,8 @@ COMMANDS = {
     "add-model": cmd_add_model,
     "run": cmd_run,
     "summary": cmd_summary,
+    "export-gates": cmd_export_gates,
+    "diff-runs": cmd_diff_runs,
     "dashboard": cmd_dashboard,
     "view": cmd_view,
 }

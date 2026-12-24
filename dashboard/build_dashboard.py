@@ -705,6 +705,18 @@ def _summarize_run(
 # --------------------------------------------------------------------------- #
 
 
+def load_run(source: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Read one ``.eval`` log (a path or log info) into ``(run, unscored_samples)``.
+
+    Every consumer (summary, dashboard, gate export, run diff) goes through this
+    function, so they all report the same gates and verdict for a log. Whatever
+    reading or aggregating an unreadable log raises is left to the caller.
+    """
+    unscored: list[dict[str, Any]] = []
+    log_file = _basename(getattr(source, "name", source))
+    return _summarize_run(read_eval_log(source), log_file, unscored), unscored
+
+
 def collect_runs(logs_dir: pathlib.Path) -> dict[str, Any]:
     """Aggregate every ``.eval`` log under ``logs_dir`` into the dashboard payload."""
     logs_dir = pathlib.Path(logs_dir)
@@ -716,7 +728,7 @@ def collect_runs(logs_dir: pathlib.Path) -> dict[str, Any]:
     for info in infos:
         log_file = _basename(info.name)
         try:
-            log = read_eval_log(info)
+            run, run_unscored = load_run(info)
         except Exception as exc:
             error_logs.append(
                 {
@@ -726,11 +738,11 @@ def collect_runs(logs_dir: pathlib.Path) -> dict[str, Any]:
                 }
             )
             continue
-        run = _summarize_run(log, log_file, unscored)
         runs.append(run)
-        if log.status != "success":
+        unscored.extend(run_unscored)
+        if run["status"] != "success":
             error_logs.append(
-                {"log_file": log_file, "status": log.status, "error": run["error"]}
+                {"log_file": log_file, "status": run["status"], "error": run["error"]}
             )
 
     verdict_rank = {

@@ -181,6 +181,8 @@ The generated dashboard embeds model answers, explanations, and error text from 
 | `bench.py add-model ... --auth-token-env NAME` | Add a model to your private, gitignored `models.json`; the token is referenced by environment variable name, never stored |
 | `bench.py run <model> --profile demo\|smoke\|qualify [--suites a,b,...] [--epochs N] [--seeds N] [--timeout S] [--message-limit N] [--allow-host-exec] [--harness auto\|inspect-native\|claude-cli\|demo-oracle]` | Run suites for one `(model, harness)` pair. `--suites` defaults to the nine simulator suites. `--allow-host-exec` is required (unabbreviated) for `coding-tasks`, `agentic`, and `sci-ui-bench`. `--epochs`, `--seeds`, `--timeout`, and `--message-limit` must be at least 1 (exit code 2 otherwise) |
 | `bench.py summary` | Print per-run 3-gate leaderboard, Wilson 95% CIs, errors, and unscored samples from `logs/` |
+| `bench.py export-gates [--out FILE] [--push-chronobot URL [--require-push]]` | Write every run's gates, verdict and up to 25 failed samples to JSON (default `~/.local/state/lab-bench/qualification.json`), and optionally POST it. A failed push is a warning unless `--require-push` is given. The file contains grader explanations: review it before sharing |
+| `bench.py diff-runs <log_a> <log_b> [--json]` | Compare two `.eval` logs: gate, time and cost deltas, per-sample regressions and improvements, and any safety regression |
 | `bench.py dashboard [--build-only] [--port N]` | Build the offline single-file HTML dashboard (and serve it on `127.0.0.1` unless `--build-only`) |
 | `bench.py view` | Launch the `inspect view` transcript browser on `logs/` |
 
