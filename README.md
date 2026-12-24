@@ -282,6 +282,37 @@ Two families look at plates and gels, and they measure different things:
 inspect eval tasks/frontier_autonomy.py -T vision_only=true -T families=multimodal_physical_qc
 ```
 
+## Inference measurements
+
+Use a preloaded oMLX model on an idle machine. Supply the exact directory ID.
+The probe checks the server version and loaded ID. Quantization, decoder, hardware
+and context limit are experiment labels you must verify separately. The context
+limit checks reported token usage and does not reconfigure the server.
+
+```bash
+python bench.py inference --model "$MODEL_ID" --quant 8bit --engine-version "$VERSION" \
+  --decoder MTP --hardware "$MACHINE" --context-window 128000 \
+  probe --url http://127.0.0.1:8012 --tasks 4 --concurrency 1 2 --workloads edit review recall
+```
+
+Repeat with the same tasks and change one setting at a time. For longer recall
+prompts, vary `--lines` and compare actual mean input tokens. Control cache state
+and repeat in reverse order to check for warm-up bias. Each probe warms up
+the engine and adds a unique trial prefix to limit prompt reuse. A request or
+transport error aborts the affected batch without saving a misleading rate. The fixed tasks check a
+rename, a boundary bug and retrieval from synthetic rows. No generated code runs.
+Completed tasks per hour counts correct answers over batch wall time.
+Output tokens per second includes prefill and queueing. These are short synthetic
+probes, separate from agent jobs and qualification gates.
+
+Replace the `probe` portion with
+`observe session.jsonl --start 2026-01-01T00:00:00Z --end 2026-01-01T01:00:00Z`
+for a single-model session. Only aggregate usage and compaction metadata leave
+the reader. The start is inclusive and the end exclusive. Durations count whole
+compactions whose boundary falls inside the interval. Workload and idle time
+can vary. Both modes append to `~/.local/state/lab-bench/inference.jsonl`
+unless you pass `--output PATH` before the mode.
+
 ## Repository layout
 
 ```text
@@ -294,6 +325,7 @@ LICENSE, pyproject.toml, uv.lock
 models.example.json            Example model config (copy to gitignored models.json)
 bench.py                       CLI entry point (also installed as `lab-eval`)
 adapters/
+  inference.py                 Local inference probes and session timings
   metrics.py                   3-gate metrics, fail-closed reducers, Wilson CI, GRADER_VERSION
   claims_ledger.py             Claims Consistency checker; dependency-free PNG renderers
   cli_solvers.py               Offline demo-oracle solvers, Claude CLI solvers, stateful MCP wrapper

@@ -1486,6 +1486,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    from adapters import inference
+    inference.register(sub)
     sub.add_parser("list", parents=[common], help="list models and suites")
 
     add = sub.add_parser(
@@ -1606,7 +1608,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def cmd_inference(args):
+    from adapters import inference
+    try:
+        return inference.run(args)
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        raise UsageError(f"inference measurement failed: {exc}") from exc
+
+
 COMMANDS = {
+    "inference": cmd_inference,
     "list": cmd_list,
     "add-model": cmd_add_model,
     "run": cmd_run,
